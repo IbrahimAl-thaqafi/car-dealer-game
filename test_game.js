@@ -1,11 +1,12 @@
 const fs=require('fs'), vm=require('vm');
-const el=()=>({textContent:'',innerHTML:'',className:'',onclick:null,value:'',style:{},append(){},setPointerCapture(){},select(){}});
+const el=()=>({textContent:'',innerHTML:'',className:'',onclick:null,value:'',style:{},removed:false,classList:{add(){}},remove(){this.removed=true},append(){},setPointerCapture(){},select(){}});
 let copiedCode='';
-const els={money:el(),rank:el(),rep:el(),box:el(),saveText:el()};
+const els={money:el(),rank:el(),rep:el(),box:el(),saveText:el(),splash:el(),spbar:el(),sppct:el()};
+let intervalCb=null;
 class V{set(){}}
 class Obj{constructor(){this.position=new V();this.rotation={};this.material={color:{setHex(){}}}}add(){}remove(){}}
 const ctx={
- console, innerWidth:400, innerHeight:800, devicePixelRatio:1, btoa, atob,
+ console, innerWidth:800, innerHeight:400, setInterval:cb=>{intervalCb=cb;return 1}, clearInterval:()=>{intervalCb=null}, setTimeout:cb=>{cb();return 1}, devicePixelRatio:1, btoa, atob,
  localStorage:{getItem:()=>null,setItem(){}},
  document:{getElementById:id=>els[id],createElement:()=>el(),body:{prepend(){},appendChild(e){copiedCode=e.value},removeChild(){}},execCommand:()=>true},
  navigator:{},
@@ -54,4 +55,8 @@ console.log('parts discount fix',fixBefore,'->',t.fixCost({m:0,bad:[1,0,0,0]},0)
 t.S.event=null;t.S.nextEvent=Date.now()-1;
 console.log('event triggers',t.ensureEvent(),!!t.S.event,t.S.event&&t.S.event.type);
 if(t.S.event.type==='season4x'&&t.eventBonus({m:1})!==.2)process.exit(1);
+// loading screen (landscape dims): bar reaches 100% and splash is removed
+let ticks=0; while(intervalCb&&ticks++<200)intervalCb();
+console.log('splash pct',els.sppct.textContent,'bar',els.spbar.style.width,'removed',els.splash.removed,'ticks',ticks);
+if(els.sppct.textContent!=='100%'||!els.splash.removed)process.exit(1);
 console.log('LOGIC_OK');
