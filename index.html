@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>تاجر المعارض</title>
+<meta name="description" content="لعبة ثلاثية الأبعاد لتجارة السيارات على الجوال. تتمشى في المعرض، تشتري وتفحص وتفاصل وتصلح وتبيع، وتطوّر معرضك من شعبي إلى إمبراطورية سيارات نادرة.">
+<style>
+:root{--ink:#10233f;--panel:#fff;--line:#d5deea;--go:#0b7a63;--gold:#d99a1b;box-sizing:border-box;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--ink:#eef3fa;--panel:#14233a;--line:#2c4263;color-scheme:dark}}
+*{box-sizing:inherit}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--panel);color:var(--ink);font-family:Tajawal,Tahoma,sans-serif}
+canvas{display:block;touch-action:none}
+#hud{position:fixed;top:0;left:0;right:0;padding:calc(8px + env(safe-area-inset-top,0px)) 12px 8px;background:var(--panel);display:flex;justify-content:space-between;gap:8px;font-weight:700;border-bottom:3px solid var(--gold)}
+#box{position:fixed;bottom:0;left:0;right:0;max-height:40%;overflow:auto;background:var(--panel);padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px));border-radius:16px 16px 0 0;font-size:.95em}
+#box p{margin:4px 0;line-height:1.5}
+button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:8px 10px;margin:4px 0 0 6px;background:var(--go);color:#fff;width:calc(50% - 10px);vertical-align:top;min-height:42px}
+button.alt{background:transparent;color:var(--ink);border:2px solid var(--line)}
+button.gold{background:var(--gold);color:#241a00}
+.small{font-size:.92em;opacity:.85}
+textarea{width:100%;font:inherit;font-size:.8em;border:2px solid var(--line);border-radius:10px;padding:8px;background:var(--panel);color:var(--ink);direction:ltr;text-align:left}
+</style>
+</head>
+<body>
+<div id="hud"><span id="money"></span><span id="rank"></span><span id="rep"></span></div>
+<div id="box"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id), rnd=(a,b)=>Math.floor(a+Math.random()*(b-a+1));
+const fmt=n=>Math.round(n).toLocaleString('en');
+const PARTS=[['المكينة',.14,3000],['القير',.11,2500],['البودي والرش',.09,1800],['العداد',.1,1000]];
+// الاسم، سعر السليمة التقريبي، اللون
+const MODELS=[
+ ['تويوتا كامري',22000,0xd8dee6],
+ ['تويوتا هايلكس',34000,0xf2f2f2],
+ ['تويوتا لاندكروزر',55000,0x1d3b66],
+ ['نيسان باترول',65000,0x3a3f47],
+ ['فورد موستانج',85000,0xc4262e],
+ ['مرسيدس S كلاس',180000,0x111318],
+ ['بورش 911',350000,0xf5c518],
+ ['لامبورغيني هوراكان',800000,0x2fbf71],
+ ['رولز رويس فانتوم',1500000,0x6b4fa1]
+];
+const STAGES=['معرض شعبي','معرض فخم','وكالة سيارات','معرض السيارات النادرة','إمبراطورية المعارض'];
+const STAGE_COST=[40000,120000,300000,750000];
+const UNLOCK=[1,3,5,7,8]; // أعلى موديل يظهر في كل مرحلة
+const WORKSHOP_COST=[15000,40000,100000];
+const STAFF_COST=[10000,30000,80000];
+const MISSIONS=[
+ {t:'بع أول سيارة',key:'sold',goal:1,money:3000,rep:2,discount:0},
+ {t:'صلّح 3 عيوب في سياراتك',key:'repairs',goal:3,money:5000,rep:3,discount:2},
+ {t:'بع 5 سيارات',key:'sold',goal:5,money:15000,rep:5,discount:0},
+ {t:'حقّق مبيعات بقيمة 200,000 ريال',key:'earned',goal:200000,money:25000,rep:5,discount:3},
+ {t:'اربح أول مزاد سيارات نادرة',key:'auctions',goal:1,money:40000,rep:8,discount:0},
+ {t:'بع 12 سيارة',key:'sold',goal:12,money:60000,rep:8,discount:5},
+ {t:'اربح 3 مزادات',key:'auctions',goal:3,money:120000,rep:10,discount:0},
+ {t:'حقّق مبيعات بقيمة 1,000,000 ريال',key:'earned',goal:1000000,money:200000,rep:15,discount:5}
+];
+const THEMES=[
+ {sky:0xa9d3f2,padLot:0xe8e2d4,padOwn:0xcfe3df,wallLot:0x8a6d4b,wallOwn:0x1d3b66,accent:0xd99a1b},
+ {sky:0xbfe3ff,padLot:0xdfe9f5,padOwn:0xcfe8ff,wallLot:0x5b7a99,wallOwn:0x123a5f,accent:0x2f9e8f},
+ {sky:0xd7ecff,padLot:0xeef1f4,padOwn:0xdcecf7,wallLot:0x9aa7b4,wallOwn:0x0b2a4a,accent:0xc0c8d2},
+ {sky:0x2b3550,padLot:0x3c465e,padOwn:0x27324a,wallLot:0x1c2436,wallOwn:0x10182a,accent:0xd99a1b},
+ {sky:0x1d1730,padLot:0x342a4d,padOwn:0x241c3a,wallLot:0x171126,wallOwn:0x0e0a1c,accent:0xffd34d}
+];
+
+function pickModel(){
+ const max=UNLOCK[S?S.lvl:0];
+ // ترجيح السيارات الأرخص عشان التقدم يكون متوازن
+ let m=0; while(m<max && Math.random()<.55) m++;
+ return m;
+}
+function newCar(m){
+ m=(m===undefined||m===null)?pickModel():m;
+ const bad=PARTS.map(()=>Math.random()<.35);
+ return {m,bad,seen:[0,0,0,0],ask:Math.round(MODELS[m][1]*(1+rnd(-5,12)/100)),tries:0};
+}
+let S=null;
+try{S=JSON.parse(localStorage.getItem('dealer2'))}catch(e){}
+function fresh(){
+ S={money:20000,rep:50,lvl:0,sold:0,earned:0,repairs:0,auctions:0,
+    workshop:0,staff:0,mission:0,discount:0,customer:null,nextCustomer:0,own:[],lot:[]};
+ S.own=[newCar(0)]; S.lot=[newCar(0),newCar(0),newCar(0)];
+}
+if(!S || !Array.isArray(S.own) || !Array.isArray(S.lot)) fresh();
+S.customer=S.customer||null; S.nextCustomer=S.nextCustomer||0;
+const save=()=>{try{localStorage.setItem('dealer2',JSON.stringify(S))}catch(e){}};
+const value=c=>{let v=MODELS[c.m][1];c.bad.forEach((b,i)=>{if(b)v*=1-PARTS[i][1]});return Math.round(v)};
+const capacity=()=>3+S.lvl;
+const inspectCost=()=>Math.max(50,Math.round(200*(1-S.staff*.15-S.discount/100)));
+const fixCost=(c,i)=>Math.round(PARTS[i][2]*(1+c.m*.3)*(1-S.workshop*.1-S.discount/100));
+
+// ---------- المشهد ثلاثي الأبعاد ----------
+const scene=new THREE.Scene();
+const cam=new THREE.PerspectiveCamera(innerWidth<innerHeight?72:60,innerWidth/innerHeight,.1,200);
+const R=new THREE.WebGLRenderer({antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));R.setSize(innerWidth,innerHeight);
+document.body.prepend(R.domElement);
+scene.add(new THREE.HemisphereLight(0xffffff,0x556070,.95));
+const sun=new THREE.DirectionalLight(0xffffff,.5);sun.position.set(5,10,7);scene.add(sun);
+function box(w,h,d,col,x,y,z,p){
+ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshLambertMaterial({color:col}));
+ m.position.set(x,y,z);(p||scene).add(m);return m;
+}
+box(80,.2,80,0x5d6673,0,-.1,0);
+const padLot=box(13,.05,24,0xe8e2d4,-8,.03,0);
+const padOwn=box(13,.05,24,0xcfe3df,8,.03,0);
+for(let i=-4;i<=4;i++){
+ box(.15,.05,2,0xffd34d,0,.05,i*5);
+ const h=rnd(6,16);
+ box(5,h,5,[0x7f9bbd,0xd9c9a8,0x9fb7b0][rnd(0,2)],-23,h/2,i*7);
+ box(5,h,5,[0x7f9bbd,0xd9c9a8,0x9fb7b0][rnd(0,2)],23,h/2,i*7);
+}
+const wallOwn=box(13,4,.4,0x1d3b66,8,2,-12);
+const accentOwn=box(13,.5,.6,0xd99a1b,8,4.2,-12);
+const wallLot=box(13,3,.4,0x8a6d4b,-8,1.5,-12);
+const accentLot=box(13,.4,.6,0xd99a1b,-8,3.2,-12);
+// زينة تظهر مع المراحل المتقدمة: أعمدة إنارة ثم أعمدة ذهبية
+const lamps=new THREE.Group(), pillars=new THREE.Group();
+for(const x of[-15,-3,3,15])for(const z of[-10,0,10]){
+ box(.18,3.4,.18,0x333a44,x,1.7,z,lamps);
+ box(.5,.25,.5,0xffe9a8,x,3.5,z,lamps);
+}
+for(const x of[3,15])for(const z of[-11,11])box(.7,5,.7,0xd99a1b,x,2.5,z,pillars);
+scene.add(lamps);scene.add(pillars);
+function applyTheme(){
+ const t=THEMES[S.lvl];
+ scene.background=new THREE.Color(t.sky);
+ scene.fog=new THREE.Fog(t.sky,35,90);
+ padLot.material.color.setHex(t.padLot);
+ padOwn.material.color.setHex(t.padOwn);
+ wallLot.material.color.setHex(t.wallLot);
+ wallOwn.material.color.setHex(t.wallOwn);
+ accentLot.material.color.setHex(t.accent);
+ accentOwn.material.color.setHex(t.accent);
+ lamps.visible=S.lvl>=1;
+ pillars.visible=S.lvl>=3;
+}
+
+function carMesh(c){
+ const g=new THREE.Group(),col=MODELS[c.m][2];
+ const sport=(c.m===4||c.m===6||c.m===7), suv=(c.m===2||c.m===3), pickup=(c.m===1);
+ const t=sport?.45:suv?.95:.7;
+ box(1.9,sport?.45:.6,3.8,col,0,.65,0,g);
+ box(1.7,t,pickup?1.2:2,col,0,.95+t/2,pickup?.6:-.2,g);
+ box(1.75,t*.6,pickup?1:1.7,0x223344,0,.95+t/2,pickup?.6:-.2,g);
+ if(c.m>=5)box(1.92,.12,3.82,0xd99a1b,0,.38,0,g); // خط ذهبي للفاخرة والنادرة
+ for(const x of[-1,1])for(const z of[-1.3,1.3])box(.3,.7,.7,0x15171b,x,.35,z,g);
+ return g;
+}
+let cars=[];
+function layout(){
+ cars.forEach(o=>scene.remove(o.g));cars=[];
+ const put=(list,x,own)=>list.forEach((c,i)=>{
+   const g=carMesh(c);
+   const gap=list.length>4?3.4:5, start=-(list.length-1)*gap/2;
+   g.position.set(x,0,start+i*gap);g.rotation.y=Math.PI/2;scene.add(g);
+   cars.push({c,g,own});
+ });
+ put(S.lot,-8,false);put(S.own,8,true);
+}
+const me=new THREE.Group();
+box(.6,.9,.4,0xffffff,0,1,0,me);box(.4,.4,.4,0xb98a66,0,1.7,0,me);
+box(.5,.12,.5,0xc4262e,0,1.95,0,me);box(.5,.55,.3,0x25324a,0,.28,0,me);
+me.position.set(0,0,6);scene.add(me);
+function makePerson(shirt,hat){
+ const g=new THREE.Group();
+ box(.6,.9,.4,shirt,0,1,0,g);box(.4,.4,.4,0xb98a66,0,1.7,0,g);
+ box(.5,.12,.5,hat,0,1.95,0,g);box(.5,.55,.3,0x25324a,0,.28,0,g);
+ scene.add(g);return g;
+}
+const npcs=[
+ {g:makePerson(0x2f9e8f,0xd99a1b),tx:6,tz:4,sp:1.6,ph:0},   // الزبون صاحب الطلب (قبعة ذهبية)
+ {g:makePerson(0xc4262e,0x25324a),tx:-4,tz:-4,sp:1.2,ph:2},
+ {g:makePerson(0x5b7a99,0xffffff),tx:3,tz:10,sp:1.4,ph:4}
+];
+npcs[0].g.position.set(6,0,10);npcs[1].g.position.set(-4,0,6);npcs[2].g.position.set(2,0,-6);
+let drag=null,mv={x:0,y:0};const el=R.domElement;
+el.onpointerdown=e=>{drag={x:e.clientX,y:e.clientY};el.setPointerCapture(e.pointerId)};
+el.onpointermove=e=>{if(!drag)return;let x=(e.clientX-drag.x)/50,y=(e.clientY-drag.y)/50,l=Math.max(1,Math.hypot(x,y));mv={x:x/l,y:y/l}};
+el.onpointerup=el.onpointercancel=()=>{drag=null;mv={x:0,y:0}};
+
+// ---------- واجهة اللعبة ----------
+let near=null,msg='',auction=null,saveMode=null;
+function hud(){
+ $('money').textContent='💰 '+fmt(S.money)+' ريال';
+ $('rank').textContent=STAGES[S.lvl];
+ $('rep').textContent='⭐ '+S.rep;
+}
+function ui(html,btns=[]){
+ const b=$('box');
+ b.innerHTML=html+(msg?'<p><b>'+msg+'</b></p>':'');
+ btns.forEach(([t,f,alt])=>{
+   const e=document.createElement('button');e.textContent=t;
+   if(alt===1)e.className='alt'; if(alt===2)e.className='gold';
+   e.onclick=f;b.append(e);
+ });
+}
+function checkMission(){
+ const m=MISSIONS[S.mission];
+ if(!m)return;
+ if(S[m.key]>=m.goal){
+   S.money+=m.money; S.rep=Math.min(100,S.rep+m.rep); S.discount+=m.discount; S.mission++;
+   msg+=' 🎯 أنجزت مهمة «'+m.t+'» وكسبت '+fmt(m.money)+' ريال'+(m.rep?' و+'+m.rep+' سمعة':'')+(m.discount?' وخصم دائم '+m.discount+'٪':'')+'.';
+ }
+}
+function done(m){msg=m;checkMission();save();hud();show()}
+const report=c=>PARTS.map((p,i)=>p[0]+': '+(!c.seen[i]?'؟':c.bad[i]?'❌ تصليحه '+fmt(fixCost(c,i)):'✅ سليم')).join(' | ');
+function missionText(){
+ const m=MISSIONS[S.mission];
+ if(!m)return '<p>🏆 أنجزت كل المهام! أنت أسطورة المعارض.</p>';
+ return '<p>🎯 المهمة: <b>'+m.t+'</b> ('+fmt(Math.min(S[m.key],m.goal))+' / '+fmt(m.goal)+') — المكافأة '+fmt(m.money)+' ريال'+(m.discount?' + خصم '+m.discount+'٪':'')+'</p>';
+}
+function inspect(c){
+ const cost=inspectCost();
+ if(S.money<cost)return done('ما معك حق الفحص ('+fmt(cost)+')');
+ S.money-=cost;c.seen=PARTS.map(()=>1);
+ const f=PARTS.filter((p,i)=>c.bad[i]).map(p=>p[0]);
+ done(f.length?'العيوب: '+f.join('، '):'السيارة سليمة بالكامل');
+}
+function buy(c,price){
+ if(S.own.length>=capacity())return done('معرضك ممتلئ ('+capacity()+' سيارات)، بع سيارة أو طوّر المعرض');
+ if(S.money<price)return done('فلوسك ما تكفي');
+ S.money-=price;S.lot[S.lot.indexOf(c)]=newCar();S.own.push(c);
+ c.paid=price;c.tries=0;layout();near=null;
+ done('مبروك! السيارة في معرضك على اليمين');
+}
+function haggle(c){
+ if(c.tries>=3)return done('البائع: هذا آخر سعر');
+ c.tries++;
+ const found=c.bad.filter((b,i)=>b&&c.seen[i]).length,cut=.03+found*.04;
+ if(Math.random()<.45+found*.2+S.staff*.05){c.ask=Math.round(c.ask*(1-cut));done('البائع نزّل السعر')}
+ else done('البائع رفض');
+}
+function repair(c,i){
+ const cost=fixCost(c,i);
+ if(S.money<cost)return done('التصليح يكلف '+fmt(cost)+' وما تكفي فلوسك');
+ S.money-=cost;c.bad[i]=false;S.repairs++;
+ done('تم تصليح '+PARTS[i][0]);
+}
+function offer(c){
+ c.offer=Math.round(value(c)*(rnd(98,118)+S.rep/10+S.lvl*3+S.staff*4)/100);
+ c.push=0;done('جاك زبون');
+}
+function counter(c){
+ if(c.push++<2&&Math.random()<.6+S.staff*.05){c.offer=Math.round(c.offer*1.05);done('الزبون رفع عرضه')}
+ else{delete c.offer;done('الزبون زعل ومشى')}
+}
+function sell(c,tell){
+ const hidden=c.bad.filter(b=>b).length;let price=c.offer,m='انباعت السيارة';
+ if(hidden&&tell){price=Math.round(price*(1-hidden*.05));S.rep+=3;m='علّمته بالعيوب وارتفعت سمعتك'}
+ else if(hidden){S.rep-=hidden*8;m='الزبون اكتشف عيوب وسمعتك نزلت'}
+ else S.rep+=4;
+ S.rep=Math.max(0,Math.min(100,S.rep));
+ S.money+=price;S.sold++;S.earned+=price;
+ S.own.splice(S.own.indexOf(c),1);layout();near=null;
+ done(m+' (+'+fmt(price)+')');
+}
+function upgradeStage(){
+ const cost=STAGE_COST[S.lvl];
+ if(S.money<cost)return done('تحتاج '+fmt(cost)+' ريال لتطوير المعرض');
+ S.money-=cost;S.lvl++;
+ S.lot=S.lot.map(()=>newCar());
+ applyTheme();layout();
+ done('🎉 صار معرضك «'+STAGES[S.lvl]+'»! سعة أكبر وسيارات أغلى صارت تنزل');
+}
+function upgradeWorkshop(){
+ const cost=WORKSHOP_COST[S.workshop];
+ if(S.money<cost)return done('تطوير الورشة يحتاج '+fmt(cost)+' ريال');
+ S.money-=cost;S.workshop++;
+ done('🔧 طوّرت الورشة للمستوى '+S.workshop+'، التصليح صار أرخص '+S.workshop*10+'٪');
+}
+function upgradeStaff(){
+ const cost=STAFF_COST[S.staff];
+ if(S.money<cost)return done('توظيف/تطوير الموظفين يحتاج '+fmt(cost)+' ريال');
+ S.money-=cost;S.staff++;
+ done('👥 موظفوك صاروا مستوى '+S.staff+'، عروض بيع أعلى وفحص أرخص ومفاصلة أقوى');
+}
+function restart(){fresh();auction=null;saveMode=null;applyTheme();layout();near=null;done('بداية جديدة')}
+
+// ---------- المزاد (سيارات نادرة، مراحل متقدمة) ----------
+function startAuction(){
+ if(S.lvl<2)return done('🔒 المزاد يفتح من مرحلة «وكالة سيارات»');
+ if(S.own.length>=capacity())return done('معرضك ممتلئ، بع سيارة قبل دخول المزاد');
+ const minM=5, maxM=UNLOCK[S.lvl];
+ const c=newCar(rnd(minM,Math.max(minM,maxM)));
+ const v=value(c);
+ auction={c,price:Math.round(v*.55),step:Math.max(1000,Math.round(v*.05/1000)*1000),
+          rival:Math.round(v*rnd(75,105)/100),rounds:0};
+ near=null;done('🔨 بدأ مزاد على سيارة نادرة!');
+}
+function bid(){
+ const a=auction,next=a.price+a.step;
+ if(S.money<next)return done('فلوسك ما تكفي للمزايدة التالية ('+fmt(next)+')');
+ a.rounds++;
+ if(next>a.rival){
+   S.money-=next;S.auctions++;
+   a.c.paid=next;a.c.tries=0;S.own.push(a.c);
+   const name=MODELS[a.c.m][0];auction=null;layout();
+   return done('🏆 فزت بالمزاد! '+name+' صارت في معرضك بـ '+fmt(next)+' ريال');
+ }
+ a.price=next+a.step; // المنافس يرد عليك
+ done('المنافس زاد عليك! السعر الآن '+fmt(a.price)+' ريال');
+}
+function leaveAuction(){auction=null;done('انسحبت من المزاد، راحت عليك السيارة')}
+
+const CUST_NAMES=['أبو فهد','أبو سعد','أم نورة','أبو خالد','أم ريم','أبو تركي','أبو ماجد'];
+function newCustomer(){
+ const types=S.own.length?['request','timed','haggler']:['request','timed'];
+ const type=types[rnd(0,types.length-1)];
+ const name=CUST_NAMES[rnd(0,CUST_NAMES.length-1)];
+ if(type==='haggler'){
+   const target=S.own[rnd(0,S.own.length-1)];
+   S.customer={type,name,m:target.m,offer:Math.round(value(target)*rnd(82,92)/100),push:0};
+ }else{
+   const pool=[...S.own,...S.lot].map(c=>c.m);
+   const m=(pool.length&&Math.random()<.5)?pool[rnd(0,pool.length-1)]:pickModel();
+   S.customer={type,name,m,
+     bonus:type==='timed'?rnd(30,45):rnd(15,25),
+     deadline:type==='timed'?Date.now()+5*60*1000:0};
+ }
+ save();
+}
+function ensureCustomer(){
+ if(S.customer&&S.customer.deadline&&Date.now()>S.customer.deadline){
+   S.customer=null;S.nextCustomer=Date.now()+20000;
+   if(!msg)msg='⏰ انتهى وقت الطلب الخاص، الزبون مشى';
+   save();
+ }
+ if(!S.customer&&Date.now()>=(S.nextCustomer||0))newCustomer();
+}
+const matchingCar=()=>S.customer?S.own.filter(c=>c.m===S.customer.m)
+  .sort((a,b)=>value(b)-value(a))[0]:null;
+const customerPrice=c=>S.customer.type==='haggler'?S.customer.offer
+  :Math.round(value(c)*(1+S.customer.bonus/100));
+function customerText(){
+ const cu=S.customer;if(!cu)return '';
+ if(cu.type==='haggler'){
+   const c=matchingCar();
+   return '<p>🧑 '+cu.name+' يفاصل على <b>'+MODELS[cu.m][0]+'</b> وعرضه <b>'+fmt(cu.offer)+' ريال</b>'+(c?'':' (ما عادت عندك السيارة)')+'</p>';
+ }
+ let t='<p>🧑 '+cu.name+' يطلب <b>'+MODELS[cu.m][0]+'</b> ويدفع زيادة '+cu.bonus+'٪ عن قيمتها';
+ if(cu.type==='timed'){
+   const left=Math.max(0,cu.deadline-Date.now());
+   t+=' — ⏰ طلب خاص! باقي '+Math.floor(left/60000)+':'+String(Math.floor(left/1000)%60).padStart(2,'0');
+ }
+ const c=matchingCar();
+ t+=c?' — عندك السيارة، بعها له بـ <b>'+fmt(customerPrice(c))+' ريال</b>':' — وفّرها له من سيارات الشراء يسار';
+ return t+'</p>';
+}
+function sellToCustomer(car){
+ const cu=S.customer;if(!cu)return;
+ const c=car||matchingCar();
+ if(!c)return done('ما عندك '+MODELS[cu.m][0]+' حالياً');
+ const price=customerPrice(c);
+ S.money+=price;S.sold++;S.earned+=price;S.rep=Math.min(100,S.rep+3);
+ S.own.splice(S.own.indexOf(c),1);
+ S.customer=null;S.nextCustomer=Date.now()+20000;
+ layout();near=null;
+ done('🤝 بعت '+MODELS[c.m][0]+' لـ '+cu.name+' بـ '+fmt(price)+' ريال');
+}
+function counterCustomer(){
+ const cu=S.customer;if(!cu||cu.type!=='haggler')return;
+ if(cu.push++<2&&Math.random()<.5+S.staff*.05){
+   cu.offer=Math.round(cu.offer*1.07);done(cu.name+' رفع عرضه إلى '+fmt(cu.offer));
+ }else{
+   S.customer=null;S.nextCustomer=Date.now()+20000;S.rep=Math.max(0,S.rep-2);
+   done(cu.name+' زعل ومشى، نزلت سمعتك شوي');
+ }
+}
+function rejectCustomer(){
+ const cu=S.customer;S.customer=null;S.nextCustomer=Date.now()+20000;
+ done('رفضت طلب '+(cu?cu.name:'الزبون'));
+}
+// تصدير واستيراد الحفظ (نص تقدر تنسخه وتحفظه عندك)
+function exportSave(){saveMode='export';msg='';show()}
+function importSave(){saveMode='import';msg='';show()}
+function closeSave(){saveMode=null;msg='';show()}
+function copySave(){
+ const t=$('saveText');if(!t)return;t.select();
+ try{document.execCommand('copy')}catch(e){}
+ if(navigator.clipboard)navigator.clipboard.writeText(t.value).catch(()=>{});
+ msg='تم نسخ الحفظ، الصقه في ملاحظاتك واحفظه';show();
+}
+function doImport(){
+ const t=$('saveText');
+ try{
+   const parsed=JSON.parse(decodeURIComponent(escape(atob(t.value.trim()))));
+   if(typeof parsed.money!=='number'||!Array.isArray(parsed.own)||!Array.isArray(parsed.lot))throw 0;
+   S=Object.assign({customer:null,nextCustomer:0,discount:0,workshop:0,staff:0,
+     mission:0,earned:0,repairs:0,auctions:0,sold:0,rep:50,lvl:0},parsed);
+   saveMode=null;auction=null;near=null;
+   applyTheme();layout();hud();save();
+   done('✅ تم استيراد الحفظ، رجع تقدمك مثل ما كان');
+ }catch(e){msg='⚠️ نص الحفظ غير صحيح، تأكد أنك نسخته كامل';show()}
+}
+function show(){
+ if(saveMode==='export'){
+   const code=btoa(unescape(encodeURIComponent(JSON.stringify(S))));
+   return ui('<p>💾 هذا نص حفظك، انسخه واحفظه عندك في الملاحظات:</p>'
+     +'<textarea id="saveText" rows="4" readonly>'+code+'</textarea>',
+     [['نسخ الحفظ',copySave,2],['إغلاق',closeSave,1]]);
+ }
+ if(saveMode==='import'){
+   return ui('<p>📥 الصق نص الحفظ هنا ثم اضغط استيراد:</p>'
+     +'<textarea id="saveText" rows="4" placeholder="الصق الحفظ هنا"></textarea>',
+     [['استيراد الحفظ',doImport,2],['إلغاء',closeSave,1]]);
+ }
+ ensureCustomer();
+ if(auction){
+   const a=auction,c=a.c;
+   const html='<p>🔨 <b>مزاد السيارات النادرة</b></p>'
+     +'<p><b>'+MODELS[c.m][0]+'</b> (سعر السليمة تقريباً '+fmt(MODELS[c.m][1])+')</p>'
+     +'<p>'+report(c)+'</p>'
+     +'<p>السعر الحالي: <b>'+fmt(a.price)+' ريال</b> — مزايدتك التالية '+fmt(a.price+a.step)+'</p>';
+   const b=[];
+   if(c.seen.includes(0))b.push(['فحص كامل ('+fmt(inspectCost())+')',()=>inspect(c)]);
+   b.push(['زايد بـ '+fmt(a.price+a.step),bid,2],['انسحب',leaveAuction,1]);
+   return ui(html,b);
+ }
+ if(!near){
+   const b=[];
+   if(S.lvl<STAGES.length-1)b.push(['طوّر إلى '+STAGES[S.lvl+1]+' ('+fmt(STAGE_COST[S.lvl])+')',upgradeStage,2]);
+   b.push([S.lvl>=2?'🔨 ادخل مزاد السيارات النادرة':'🔒 المزاد (يفتح في الوكالة)',startAuction,S.lvl>=2?2:1]);
+   if(S.workshop<3)b.push(['🔧 طوّر الورشة مستوى '+(S.workshop+1)+' ('+fmt(WORKSHOP_COST[S.workshop])+')',upgradeWorkshop,1]);
+   if(S.staff<3)b.push(['👥 '+(S.staff?'طوّر الموظفين':'وظّف موظفين')+' مستوى '+(S.staff+1)+' ('+fmt(STAFF_COST[S.staff])+')',upgradeStaff,1]);
+   const cu=S.customer,mc=matchingCar();
+   if(cu&&cu.type!=='haggler'&&mc)b.push(['🤝 بع '+MODELS[cu.m][0]+' لـ '+cu.name+' بـ '+fmt(customerPrice(mc)),()=>sellToCustomer(mc),2]);
+   if(cu&&cu.type==='haggler'&&mc){
+     b.push(['🤝 اقبل عرض '+cu.name+' ('+fmt(cu.offer)+')',()=>sellToCustomer(mc),2]);
+     b.push(['اطلب أكثر من '+cu.name,counterCustomer,1]);
+   }
+   if(cu)b.push(['ارفض طلب الزبون',rejectCustomer,1]);
+   b.push(['💾 تصدير الحفظ',exportSave,1],['📥 استيراد الحفظ',importSave,1]);
+   b.push(['لعبة جديدة',restart,1]);
+   return ui('<p>اسحب بإصبعك على الشاشة عشان تمشي. يسار: سيارات للشراء. يمين: معرضك ('+S.own.length+'/'+capacity()+'). قرّب من أي سيارة.</p>'
+     +missionText()+customerText()
+     +'<p class="small">🔧 الورشة مستوى '+S.workshop+'/3 · 👥 الموظفون مستوى '+S.staff+'/3'+(S.discount?' · خصم دائم '+S.discount+'٪':'')+'</p>',b);
+ }
+ const c=near.c;
+ const name='<p><b>'+MODELS[c.m][0]+'</b> (سعر السليمة تقريباً '+fmt(MODELS[c.m][1])+')</p><p>'+report(c)+'</p>';
+ const b=[];
+ if(c.seen.includes(0))b.push(['فحص كامل ('+fmt(inspectCost())+')',()=>inspect(c)]);
+ if(!near.own){
+   b.push(['اشترِ بـ '+fmt(c.ask),()=>buy(c,c.ask)],['فاصل',()=>haggle(c),1]);
+   return ui(name,b);
+ }
+ c.bad.forEach((x,i)=>{if(x&&c.seen[i])b.push(['صلّح '+PARTS[i][0]+' ('+fmt(fixCost(c,i))+')',()=>repair(c,i),1])});
+ if(S.customer&&S.customer.m===c.m)
+   b.push(['🤝 بعها لـ '+S.customer.name+' بـ '+fmt(customerPrice(c)),()=>sellToCustomer(c),2]);
+ if(c.offer){
+   b.push(['بع وعلّمه بالعيوب',()=>sell(c,true)],['بع وأنت ساكت',()=>sell(c,false),1],['اطلب أكثر',()=>counter(c),1]);
+ }else b.push(['اعرضها للبيع',()=>offer(c)]);
+ ui(name+(c.paid?'<p>اشتريتها بـ '+fmt(c.paid)+'</p>':'')
+   +(c.offer?'<p>عرض الزبون: <b>'+fmt(c.offer)+'</b></p>':''),b);
+}
+
+applyTheme();layout();hud();show();
+let last=0;
+function loop(t){
+ const dt=Math.min(.05,(t-last)/1000);last=t;
+ const p=me.position;
+ p.x=Math.max(-13,Math.min(13,p.x+mv.x*7*dt));
+ p.z=Math.max(-10,Math.min(18,p.z+mv.y*7*dt));
+ if(mv.x||mv.y)me.rotation.y=Math.atan2(mv.x,mv.y);
+ const n=auction?null:(cars.find(o=>Math.hypot(o.g.position.x-p.x,o.g.position.z-p.z)<3.2)||null);
+ if(n!==near){near=n;msg='';show()}
+ npcs.forEach((n,i)=>{
+   const g=n.g.position,dx=n.tx-g.x,dz=n.tz-g.z,d=Math.hypot(dx,dz);
+   if(d<.4){
+     n.tx=i===0?rnd(2,12):rnd(-6,12);n.tz=rnd(-9,12);
+   }else{
+     g.x+=dx/d*n.sp*dt;g.z+=dz/d*n.sp*dt;
+     n.g.rotation.y=Math.atan2(dx,dz);
+     g.y=Math.abs(Math.sin(t/180+n.ph))*.08;
+   }
+ });
+ if(S.customer&&S.customer.type==='timed'&&!near&&!auction&&!saveMode
+    &&Math.floor(t/1000)!==Math.floor((t-dt*1000)/1000))show();
+ cam.position.set(p.x*.7,14,p.z+15);cam.lookAt(p.x*.7,0,p.z-1);
+ R.render(scene,cam);requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+onresize=()=>{cam.aspect=innerWidth/innerHeight;cam.fov=innerWidth<innerHeight?72:60;cam.updateProjectionMatrix();R.setSize(innerWidth,innerHeight)};
+</script>
+</body>
+</html>
