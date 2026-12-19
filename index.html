@@ -79,16 +79,19 @@ let S=null;
 try{S=JSON.parse(localStorage.getItem('dealer2'))}catch(e){}
 function fresh(){
  S={money:20000,rep:50,lvl:0,sold:0,earned:0,repairs:0,auctions:0,
-    workshop:0,staff:0,mission:0,discount:0,customer:null,nextCustomer:0,own:[],lot:[]};
+    workshop:0,staff:0,mission:0,discount:0,customer:null,nextCustomer:0,event:null,nextEvent:0,own:[],lot:[]};
  S.own=[newCar(0)]; S.lot=[newCar(0),newCar(0),newCar(0)];
 }
 if(!S || !Array.isArray(S.own) || !Array.isArray(S.lot)) fresh();
 S.customer=S.customer||null; S.nextCustomer=S.nextCustomer||0;
+S.event=S.event||null; S.nextEvent=S.nextEvent||0;
 const save=()=>{try{localStorage.setItem('dealer2',JSON.stringify(S))}catch(e){}};
 const value=c=>{let v=MODELS[c.m][1];c.bad.forEach((b,i)=>{if(b)v*=1-PARTS[i][1]});return Math.round(v)};
 const capacity=()=>3+S.lvl;
-const inspectCost=()=>Math.max(50,Math.round(200*(1-S.staff*.15-S.discount/100)));
-const fixCost=(c,i)=>Math.round(PARTS[i][2]*(1+c.m*.3)*(1-S.workshop*.1-S.discount/100));
+const eventActive=()=>S.event&&Date.now()<S.event.until?S.event:null;
+const partsFactor=()=>{const e=eventActive();return e&&e.type==='parts'?.7:1};
+const inspectCost=()=>Math.max(50,Math.round(200*(1-S.staff*.15-S.discount/100)*partsFactor()));
+const fixCost=(c,i)=>Math.round(PARTS[i][2]*(1+c.m*.3)*(1-S.workshop*.1-S.discount/100)*partsFactor());
 
 // ---------- المشهد ثلاثي الأبعاد ----------
 const scene=new THREE.Scene();
@@ -239,7 +242,7 @@ function repair(c,i){
  done('تم تصليح '+PARTS[i][0]);
 }
 function offer(c){
- c.offer=Math.round(value(c)*(rnd(98,118)+S.rep/10+S.lvl*3+S.staff*4)/100);
+ c.offer=Math.round(value(c)*(rnd(98,118)+S.rep/10+S.lvl*3+S.staff*4)/100*(1+eventBonus(c)));
  c.push=0;done('جاك زبون');
 }
 function counter(c){
@@ -331,8 +334,8 @@ function ensureCustomer(){
 }
 const matchingCar=()=>S.customer?S.own.filter(c=>c.m===S.customer.m)
   .sort((a,b)=>value(b)-value(a))[0]:null;
-const customerPrice=c=>S.customer.type==='haggler'?S.customer.offer
-  :Math.round(value(c)*(1+S.customer.bonus/100));
+const customerPrice=c=>Math.round((S.customer.type==='haggler'?S.customer.offer
+  :value(c)*(1+S.customer.bonus/100))*(1+eventBonus(c)));
 function customerText(){
  const cu=S.customer;if(!cu)return '';
  if(cu.type==='haggler'){
@@ -388,11 +391,45 @@ function doImport(){
    const parsed=JSON.parse(decodeURIComponent(escape(atob(t.value.trim()))));
    if(typeof parsed.money!=='number'||!Array.isArray(parsed.own)||!Array.isArray(parsed.lot))throw 0;
    S=Object.assign({customer:null,nextCustomer:0,discount:0,workshop:0,staff:0,
-     mission:0,earned:0,repairs:0,auctions:0,sold:0,rep:50,lvl:0},parsed);
+     mission:0,earned:0,repairs:0,auctions:0,sold:0,rep:50,lvl:0,event:null,nextEvent:0},parsed);
    saveMode=null;auction=null;near=null;
    applyTheme();layout();hud();save();
    done('✅ تم استيراد الحفظ، رجع تقدمك مثل ما كان');
  }catch(e){msg='⚠️ نص الحفظ غير صحيح، تأكد أنك نسخته كامل';show()}
+}
+const EVENTS=[
+ {type:'season4x',label:'❄️ موسم الدفع الرباعي! أسعار الهايلكس واللاندكروزر والباترول مرتفعة 20٪',models:[1,2,3],bonus:.2},
+ {type:'seasonLux',label:'☀️ موسم السيارات الرياضية والفاخرة! أسعارها مرتفعة 20٪',models:[4,5,6,7,8],bonus:.2},
+ {type:'rich',label:'💎 زبون غني في المعرض! كل عروض البيع أعلى 30٪',models:null,bonus:.3},
+ {type:'market',label:'📈 السوق نشط اليوم! كل عروض البيع أعلى 15٪',models:null,bonus:.15},
+ {type:'parts',label:'🔩 عرض خاص على قطع الغيار! التصليح والفحص أرخص 30٪',models:null,bonus:0}
+];
+function eventBonus(c){
+ const e=eventActive();if(!e)return 0;
+ if(e.models&&!e.models.includes(c.m))return 0;
+ return e.bonus;
+}
+function ensureEvent(){
+ const now=Date.now();
+ if(S.event&&now>=S.event.until){
+   S.event=null;S.nextEvent=now+rnd(120,240)*1000;
+   if(!msg)msg='انتهى حدث السوق، ترقّب الحدث الجاي';
+   save();return true;
+ }
+ if(!S.event&&!S.nextEvent){S.nextEvent=now+90*1000;save();return false}
+ if(!S.event&&now>=S.nextEvent){
+   const e=EVENTS[rnd(0,EVENTS.length-1)];
+   S.event={type:e.type,label:e.label,models:e.models,bonus:e.bonus,until:now+3*60*1000};
+   msg='🎉 حدث جديد: '+e.label;
+   save();return true;
+ }
+ return false;
+}
+function eventText(){
+ const e=eventActive();if(!e)return '';
+ const left=Math.max(0,e.until-Date.now());
+ return '<p>'+e.label+' <span class="small">(باقي '+Math.floor(left/60000)+':'
+   +String(Math.floor(left/1000)%60).padStart(2,'0')+')</span></p>';
 }
 function show(){
  if(saveMode==='export'){
@@ -406,6 +443,7 @@ function show(){
      +'<textarea id="saveText" rows="4" placeholder="الصق الحفظ هنا"></textarea>',
      [['استيراد الحفظ',doImport,2],['إلغاء',closeSave,1]]);
  }
+ ensureEvent();
  ensureCustomer();
  if(auction){
    const a=auction,c=a.c;
@@ -434,7 +472,7 @@ function show(){
    b.push(['💾 تصدير الحفظ',exportSave,1],['📥 استيراد الحفظ',importSave,1]);
    b.push(['لعبة جديدة',restart,1]);
    return ui('<p>اسحب بإصبعك على الشاشة عشان تمشي. يسار: سيارات للشراء. يمين: معرضك ('+S.own.length+'/'+capacity()+'). قرّب من أي سيارة.</p>'
-     +missionText()+customerText()
+     +missionText()+eventText()+customerText()
      +'<p class="small">🔧 الورشة مستوى '+S.workshop+'/3 · 👥 الموظفون مستوى '+S.staff+'/3'+(S.discount?' · خصم دائم '+S.discount+'٪':'')+'</p>',b);
  }
  const c=near.c;
@@ -475,8 +513,10 @@ function loop(t){
      g.y=Math.abs(Math.sin(t/180+n.ph))*.08;
    }
  });
- if(S.customer&&S.customer.type==='timed'&&!near&&!auction&&!saveMode
-    &&Math.floor(t/1000)!==Math.floor((t-dt*1000)/1000))show();
+ if(!near&&!auction&&!saveMode&&Math.floor(t/1000)!==Math.floor((t-dt*1000)/1000)){
+   const changed=ensureEvent();
+   if(changed||eventActive()||(S.customer&&S.customer.type==='timed'))show();
+ }
  cam.position.set(p.x*.7,14,p.z+15);cam.lookAt(p.x*.7,0,p.z-1);
  R.render(scene,cam);requestAnimationFrame(loop);
 }

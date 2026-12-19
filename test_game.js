@@ -20,7 +20,7 @@ const ctx={
 };
 ctx.globalThis=ctx;
 let code=fs.readFileSync('/tmp/game.js','utf8');
-code+=`\n;globalThis.__t={get S(){return S},get auction(){return auction},startAuction,bid,upgradeStage,done,STAGES,MISSIONS,capacity,sellToCustomer,exportSave,doImport};`;
+code+=`\n;globalThis.__t={get S(){return S},get auction(){return auction},startAuction,bid,upgradeStage,done,STAGES,MISSIONS,capacity,sellToCustomer,exportSave,doImport,eventBonus,ensureEvent,fixCost,inspectCost};`;
 vm.createContext(ctx); vm.runInContext(code,ctx);
 const t=ctx.__t;
 console.log('start',t.S.money,t.STAGES[t.S.lvl],'customer',t.S.customer&&t.S.customer.type,t.S.customer&&t.S.customer.name);
@@ -42,4 +42,14 @@ t.S.money=10000000; t.S.lvl=2; t.startAuction();
 let g=0; while(t.auction&&g++<50)t.bid();
 console.log('auction wins',t.S.auctions);
 if(t.S.money<=0||t.S.auctions!==1)process.exit(1);
+
+// random events
+t.S.event={type:'season4x',label:'x',models:[1,2,3],bonus:.2,until:Date.now()+60000};
+console.log('season bonus hilux',t.eventBonus({m:1}),'camry',t.eventBonus({m:0}));
+const fixBefore=t.fixCost({m:0,bad:[1,0,0,0]},0);
+t.S.event={type:'parts',label:'x',models:null,bonus:0,until:Date.now()+60000};
+console.log('parts discount fix',fixBefore,'->',t.fixCost({m:0,bad:[1,0,0,0]},0),'inspect',t.inspectCost());
+t.S.event=null;t.S.nextEvent=Date.now()-1;
+console.log('event triggers',t.ensureEvent(),!!t.S.event,t.S.event&&t.S.event.type);
+if(t.eventBonus({m:1})!==0&&t.S.event.type==='season4x')process.exit(1);
 console.log('LOGIC_OK');
