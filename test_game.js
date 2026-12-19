@@ -1,12 +1,13 @@
 const fs=require('fs'), vm=require('vm');
-const el=()=>({textContent:'',innerHTML:'',className:'',onclick:null,value:'',append(){},setPointerCapture(){},select(){}});
+const el=()=>({textContent:'',innerHTML:'',className:'',onclick:null,value:'',style:{},append(){},setPointerCapture(){},select(){}});
+let copiedCode='';
 const els={money:el(),rank:el(),rep:el(),box:el(),saveText:el()};
 class V{set(){}}
 class Obj{constructor(){this.position=new V();this.rotation={};this.material={color:{setHex(){}}}}add(){}remove(){}}
 const ctx={
  console, innerWidth:400, innerHeight:800, devicePixelRatio:1, btoa, atob,
  localStorage:{getItem:()=>null,setItem(){}},
- document:{getElementById:id=>els[id],createElement:()=>el(),body:{prepend(){}},execCommand:()=>true},
+ document:{getElementById:id=>els[id],createElement:()=>el(),body:{prepend(){},appendChild(e){copiedCode=e.value},removeChild(){}},execCommand:()=>true},
  navigator:{},
  requestAnimationFrame:()=>{},
  THREE:{
@@ -32,8 +33,9 @@ t.sellToCustomer();
 console.log('customer sale money up',t.S.money>mb,'own',ob,'->',t.S.own.length);
 // save export/import roundtrip
 t.exportSave();
-const m=els.box.innerHTML.match(/readonly>([^<]+)</);
-console.log('export code length',m&&m[1].length);
+const m=[null,copiedCode];
+console.log('copied code length',copiedCode.length,'code hidden from panel',!els.box.innerHTML.includes(copiedCode.slice(0,40)));
+if(!copiedCode||els.box.innerHTML.includes(copiedCode.slice(0,40)))process.exit(1);
 const savedMoney=t.S.money; t.S.money=1;
 els.saveText.value=m[1]; t.doImport();
 console.log('import restored',t.S.money===savedMoney,t.S.money);
@@ -51,5 +53,5 @@ t.S.event={type:'parts',label:'x',models:null,bonus:0,until:Date.now()+60000};
 console.log('parts discount fix',fixBefore,'->',t.fixCost({m:0,bad:[1,0,0,0]},0),'inspect',t.inspectCost());
 t.S.event=null;t.S.nextEvent=Date.now()-1;
 console.log('event triggers',t.ensureEvent(),!!t.S.event,t.S.event&&t.S.event.type);
-if(t.eventBonus({m:1})!==0&&t.S.event.type==='season4x')process.exit(1);
+if(t.S.event.type==='season4x'&&t.eventBonus({m:1})!==.2)process.exit(1);
 console.log('LOGIC_OK');

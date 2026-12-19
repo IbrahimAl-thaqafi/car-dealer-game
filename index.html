@@ -12,7 +12,7 @@
 html,body{height:100%;margin:0;overflow:hidden;background:var(--panel);color:var(--ink);font-family:Tajawal,Tahoma,sans-serif}
 canvas{display:block;touch-action:none}
 #hud{position:fixed;top:0;left:0;right:0;padding:calc(8px + env(safe-area-inset-top,0px)) 12px 8px;background:var(--panel);display:flex;justify-content:space-between;gap:8px;font-weight:700;border-bottom:3px solid var(--gold)}
-#box{position:fixed;bottom:0;left:0;right:0;max-height:40%;overflow:auto;background:var(--panel);padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px));border-radius:16px 16px 0 0;font-size:.95em}
+#box{position:fixed;bottom:0;left:0;right:0;max-height:36%;overflow:auto;background:var(--panel);padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px));border-radius:16px 16px 0 0;font-size:.95em}
 #box p{margin:4px 0;line-height:1.5}
 button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:8px 10px;margin:4px 0 0 6px;background:var(--go);color:#fff;width:calc(50% - 10px);vertical-align:top;min-height:42px}
 button.alt{background:transparent;color:var(--ink);border:2px solid var(--line)}
@@ -184,7 +184,7 @@ el.onpointermove=e=>{if(!drag)return;let x=(e.clientX-drag.x)/50,y=(e.clientY-dr
 el.onpointerup=el.onpointercancel=()=>{drag=null;mv={x:0,y:0}};
 
 // ---------- واجهة اللعبة ----------
-let near=null,msg='',auction=null,saveMode=null;
+let near=null,msg='',auction=null,saveMode=null,moreMode=false;
 function hud(){
  $('money').textContent='💰 '+fmt(S.money)+' ريال';
  $('rank').textContent=STAGES[S.lvl];
@@ -375,16 +375,28 @@ function rejectCustomer(){
  const cu=S.customer;S.customer=null;S.nextCustomer=Date.now()+20000;
  done('رفضت طلب '+(cu?cu.name:'الزبون'));
 }
-// تصدير واستيراد الحفظ (نص تقدر تنسخه وتحفظه عندك)
-function exportSave(){saveMode='export';msg='';show()}
+// نسخ واستيراد الحفظ: زر واحد ينسخ مباشرة بدون إظهار النص الطويل
+function saveCode(){return btoa(unescape(encodeURIComponent(JSON.stringify(S))))}
+function exportSave(){
+ const code=saveCode();
+ let ok=false;
+ const t=document.createElement('textarea');
+ t.value=code;t.style.position='fixed';t.style.opacity='0';
+ document.body.appendChild(t);t.select();
+ try{ok=document.execCommand('copy')}catch(e){}
+ document.body.removeChild(t);
+ if(navigator.clipboard&&navigator.clipboard.writeText){
+   navigator.clipboard.writeText(code).then(()=>{
+     msg='✅ تم نسخ حفظك، الصقه في ملاحظاتك واحفظه عندك';show();
+   }).catch(()=>{});
+   ok=true;
+ }
+ msg=ok?'✅ تم نسخ حفظك، الصقه في ملاحظاتك واحفظه عندك'
+       :'⚠️ ما قدرت أنسخ الحفظ، جرّب مرة ثانية';
+ show();
+}
 function importSave(){saveMode='import';msg='';show()}
 function closeSave(){saveMode=null;msg='';show()}
-function copySave(){
- const t=$('saveText');if(!t)return;t.select();
- try{document.execCommand('copy')}catch(e){}
- if(navigator.clipboard)navigator.clipboard.writeText(t.value).catch(()=>{});
- msg='تم نسخ الحفظ، الصقه في ملاحظاتك واحفظه';show();
-}
 function doImport(){
  const t=$('saveText');
  try{
@@ -432,12 +444,6 @@ function eventText(){
    +String(Math.floor(left/1000)%60).padStart(2,'0')+')</span></p>';
 }
 function show(){
- if(saveMode==='export'){
-   const code=btoa(unescape(encodeURIComponent(JSON.stringify(S))));
-   return ui('<p>💾 هذا نص حفظك، انسخه واحفظه عندك في الملاحظات:</p>'
-     +'<textarea id="saveText" rows="4" readonly>'+code+'</textarea>',
-     [['نسخ الحفظ',copySave,2],['إغلاق',closeSave,1]]);
- }
  if(saveMode==='import'){
    return ui('<p>📥 الصق نص الحفظ هنا ثم اضغط استيراد:</p>'
      +'<textarea id="saveText" rows="4" placeholder="الصق الحفظ هنا"></textarea>',
@@ -456,12 +462,17 @@ function show(){
    b.push(['زايد بـ '+fmt(a.price+a.step),bid,2],['انسحب',leaveAuction,1]);
    return ui(html,b);
  }
+ if(!near&&moreMode){
+   const b=[];
+   if(S.workshop<3)b.push(['🔧 الورشة مستوى '+(S.workshop+1)+' ('+fmt(WORKSHOP_COST[S.workshop])+')',upgradeWorkshop,1]);
+   if(S.staff<3)b.push(['👥 الموظفون مستوى '+(S.staff+1)+' ('+fmt(STAFF_COST[S.staff])+')',upgradeStaff,1]);
+   b.push(['💾 نسخ الحفظ',exportSave,1],['📥 استيراد الحفظ',importSave,1]);
+   b.push(['لعبة جديدة',restart,1],['⬅️ رجوع',()=>{moreMode=false;show()},2]);
+   return ui('<p class="small">🔧 الورشة '+S.workshop+'/3 · 👥 الموظفون '+S.staff+'/3'
+     +(S.discount?' · خصم دائم '+S.discount+'٪':'')+'</p>',b);
+ }
  if(!near){
    const b=[];
-   if(S.lvl<STAGES.length-1)b.push(['طوّر إلى '+STAGES[S.lvl+1]+' ('+fmt(STAGE_COST[S.lvl])+')',upgradeStage,2]);
-   b.push([S.lvl>=2?'🔨 ادخل مزاد السيارات النادرة':'🔒 المزاد (يفتح في الوكالة)',startAuction,S.lvl>=2?2:1]);
-   if(S.workshop<3)b.push(['🔧 طوّر الورشة مستوى '+(S.workshop+1)+' ('+fmt(WORKSHOP_COST[S.workshop])+')',upgradeWorkshop,1]);
-   if(S.staff<3)b.push(['👥 '+(S.staff?'طوّر الموظفين':'وظّف موظفين')+' مستوى '+(S.staff+1)+' ('+fmt(STAFF_COST[S.staff])+')',upgradeStaff,1]);
    const cu=S.customer,mc=matchingCar();
    if(cu&&cu.type!=='haggler'&&mc)b.push(['🤝 بع '+MODELS[cu.m][0]+' لـ '+cu.name+' بـ '+fmt(customerPrice(mc)),()=>sellToCustomer(mc),2]);
    if(cu&&cu.type==='haggler'&&mc){
@@ -469,11 +480,11 @@ function show(){
      b.push(['اطلب أكثر من '+cu.name,counterCustomer,1]);
    }
    if(cu)b.push(['ارفض طلب الزبون',rejectCustomer,1]);
-   b.push(['💾 تصدير الحفظ',exportSave,1],['📥 استيراد الحفظ',importSave,1]);
-   b.push(['لعبة جديدة',restart,1]);
-   return ui('<p>اسحب بإصبعك على الشاشة عشان تمشي. يسار: سيارات للشراء. يمين: معرضك ('+S.own.length+'/'+capacity()+'). قرّب من أي سيارة.</p>'
-     +missionText()+eventText()+customerText()
-     +'<p class="small">🔧 الورشة مستوى '+S.workshop+'/3 · 👥 الموظفون مستوى '+S.staff+'/3'+(S.discount?' · خصم دائم '+S.discount+'٪':'')+'</p>',b);
+   if(S.lvl<STAGES.length-1)b.push(['⬆️ طوّر إلى '+STAGES[S.lvl+1]+' ('+fmt(STAGE_COST[S.lvl])+')',upgradeStage,2]);
+   b.push([S.lvl>=2?'🔨 مزاد السيارات النادرة':'🔒 المزاد (يفتح في الوكالة)',startAuction,S.lvl>=2?2:1]);
+   b.push(['⚙️ المزيد',()=>{moreMode=true;show()},1]);
+   return ui(missionText()+eventText()+customerText()
+     +(S.sold?'':'<p class="small">اسحب للحركة • يسار: شراء • يمين: معرضك ('+S.own.length+'/'+capacity()+')</p>'),b);
  }
  const c=near.c;
  const name='<p><b>'+MODELS[c.m][0]+'</b> (سعر السليمة تقريباً '+fmt(MODELS[c.m][1])+')</p><p>'+report(c)+'</p>';
